@@ -287,7 +287,9 @@ window.OYUN_VERISI={"diller":["tr","en"],"iliski":{"P36":"başkenti","P38":"para
   };
   // Yer adlarında Türkçe etiket tarihî bir ad olabilir (Larissa = "Yenişehir"): Türkçe ad
   // uluslararası addan çok farklıysa uluslararası adı göster, Türkçesi parantezde
-  const YER = /city|town|village|municipalit|commune|capital|settlement|county|province|region|district|island|mountain|river|lake|neighbo|quarter|prefecture|kent|şehir|köy|kasaba|belediye|komün|ilçe/i;
+  const YER = /\b(city|town|village|municipalit\w*|commune|capital|settlement|county|province|region|district|island|mountain|river|lake|neighbo\w*|quarter|prefecture|peninsula|archipelago|waterfall|falls|desert|valley|volcano|glacier)\b|(^|[\s'(-])(kent|şehir|köy|kasaba|belediye|komün|ilçe|ada|adalar|dağ|dağlar|nehir|ırmak|göl|yarımada|şelale|çöl|vadi|yanardağ)(?=$|[\s',)-])/i;
+  // ülkeler ve uluslararası sular (Hazar Denizi, Basra Körfezi): "özgün ad" yoktur, oyuncunun dilindeki ad kalır
+  const YER_DEGIL = /\b(countr\w*|sovereign state|state|sea|ocean|gulf|bay|strait|literature|culture|circle)\b|(^|[\s'(-])(ülke\w*|devlet\w*|deniz\w*|okyanus\w*|körfez\w*|boğaz\w*|edebiyat\w*|kültür\w*)(?=$|[\s',)-])/i;
   function duzMesafe(a, b) {
     let o = Array.from({ length: b.length + 1 }, (_, i) => i);
     for (let i = 1; i <= a.length; i++) {
@@ -305,19 +307,48 @@ window.OYUN_VERISI={"diller":["tr","en"],"iliski":{"P36":"başkenti","P38":"para
     "midilli", "sakiz", "saraybosna", "tiflis", "bakü", "baku", "taskent", "semerkant", "buhara", "pekin", "hindistan",
     "nil", "tuna", "fırat", "firat", "dicle", "kafkasya", "balkanlar", "akdeniz", "karadeniz", "ege", "adriyatik",
     "gokceada", "lefkosa", "girne", "baf", "meric", "kanlidere", "likya", "iskitya", "akitanya", "frizya", "laponya",
-    "kosinsin", "necef", "nasira", "halil", "tanca", "benares", "steiermark", "fyn", "vestfirdir"]);
+    "kosinsin", "necef", "nasira", "halil", "tanca", "benares", "steiermark", "fyn", "vestfirdir", "lahey", "gazze",
+    "ulanbatur", "batiseria", "kudus", "sam", "beytullahim", "hayfa", "yafa", "akka", "musul", "kerkuk", "basra", "hazar"]);
+  // Yer adı oyuncunun dilinde çeviri ise (Kuzey Adası, Sen Nehri) uluslararası/özgün adı önce göster:
+  // "North Island (Kuzey Adası)". Her dilde otomatik çalışır; oyuncunun dilinin konuşulduğu ülkedeki yerler
+  // ve KORU listesindeki yerleşik adlar olduğu gibi kalır.
+  const DIL_ULKE = { tr: ["turkey"], de: ["germany", "austria", "switzerland", "liechtenstein"],
+    fr: ["france", "belgium", "switzerland", "luxembourg", "monaco"], es: ["spain", "mexico", "argentina", "colombia", "peru", "chile"],
+    it: ["italy", "san-marino", "switzerland"], pt: ["portugal", "brazil"], nl: ["netherlands", "belgium"] };
+  function yerUlke() {
+    // sorulan başlığın ülkesi (ülke sorusunda kendisi, şehirde bağlı olduğu ülke)
+    if (simdiki._grup === "ulkeler") return simdiki.id;
+    const ul = (simdiki.k || {}).ul;
+    const u = ul && V.ulkeler.find((t) => t.ad && Object.values(t.ad).includes(ul));
+    return u ? u.id : null;
+  }
   function yerAdi(x) {
-    if (ayar.dil !== "tr" || !x.e || !x.e.tr || !x.e.en) return null;
+    const d = ayar.dil;
+    if (d === "en" || !x.e || !x.e[d] || !x.e.en) return null;
     // sadece türü yer olanlar (açıklamaya bakma: "city fire", kurum açıklamaları karışıyor)
-    const tur = [x.t && x.t.en, x.t && x.t.tr].filter(Boolean).join(" ");
-    if (!YER.test(tur)) return null;
-    const tr = x.e.tr.replace(/\s*\(.*\)$/, ""), en = x.e.en.replace(/\s*\(.*\)$/, "");
-    // tek kelimelik özel adlar ("Ulusal Kültür Sarayı" gibi çeviri adlar değil)
-    if (/\s/.test(tr) || /\s/.test(en) || en[0] !== en[0].toUpperCase() || tr[0] !== tr[0].toLocaleUpperCase("tr")) return null;
-    const a = normal(tr), b = normal(en);
+    const tur = [x.t && x.t.en, x.t && x.t[d]].filter(Boolean).join(" ");
+    if (!YER.test(tur) || YER_DEGIL.test(tur)) return null;
+    const ev = DIL_ULKE[d] || [];
+    if (ev.includes(yerUlke())) return null;
+    // açıklaması oyuncunun ülkesini anıyorsa (Ağrı Dağı: "Türkiye'nin en yüksek dağı") yerli addır
+    const evUlke = V.ulkeler.filter((t) => ev.includes(t.id)), evIsim = evUlke.map((t) => t.ad && t.ad[d]).filter(Boolean);
+    const evAd = evIsim.concat(V.sehirler.filter((t) => t.k && evIsim.includes(t.k.ul)).map((t) => t.ad && t.ad[d]).filter(Boolean));
+    const ac = (x.a && x.a[d]) || "";
+    if (evAd.some((u) => ac.includes(u))) return null;
+    const yerel = x.e[d].replace(/\s*\(.*\)$/, ""), ozgun = x.e.en.replace(/\s*\(.*\)$/, "");
+    if (ozgun[0] !== ozgun[0].toUpperCase() || yerel[0] !== yerel[0].toLocaleUpperCase(d)) return null;
+    const a = normal(yerel), b = normal(ozgun);
     if (!a || !b || a.includes(b) || b.includes(a) || KORU.has(a)) return null;
-    if (duzMesafe(a, b) / Math.max(a.length, b.length) <= 0.5) return null;
-    return en + " (" + tr + ")";
+    // yerleşik ad bir kelime olarak geçiyorsa (Girne kazası, Brüksel Şehri) olduğu gibi kalsın
+    if (yerel.split(/[\s'-]+/).some((w) => KORU.has(normal(w)))) return null;
+    // ortak bir özel ad varsa (Amazon Nehri / Amazon River, Iguazú Şelalesi / Iguazu Falls) zaten tanınır
+    // benzer bir kelime varsa (Karabağ/Karabakh, Toros/Taurus, Meksiko/Mexico) ad zaten tanınır
+    const kel = (t) => t.split(/[\s'-]+/).map(normal).filter((w) => w.length >= 3);
+    const ka = kel(yerel), kb = kel(ozgun);
+    const cok = /\s/.test(yerel) || /\s/.test(ozgun);
+    if (cok && ka.some((w) => kb.some((v) => duzMesafe(w, v) <= Math.ceil(Math.max(w.length, v.length) * 0.5)))) return null;
+    if (!/\s/.test(yerel) && !/\s/.test(ozgun) && duzMesafe(a, b) / Math.max(a.length, b.length) <= 0.5) return null;
+    return { o: ozgun, l: yerel };
   }
   // ---- Cümle ipuçları (Türkçe kalıplar, yapay zekâ yok) ----
   const UNLU = "aeıioöuüâîûéèêáàóòúùíìäëïy";
@@ -509,7 +540,7 @@ window.OYUN_VERISI={"diller":["tr","en"],"iliski":{"P36":"başkenti","P38":"para
   // İpucu kartı çizilmeden önce tüm metinleri (etiket, açıklama, tip, değer) maskele
   const maskeliKopya = (x) => {
     const yer = yerAdi(x);
-    if (yer) x = Object.assign({}, x, { e: Object.assign({}, x.e, { tr: yer }) });
+    if (yer) x = Object.assign({}, x, { e: Object.assign({}, x.e, { [ayar.dil]: yer.l }) });
     const m = simdiki._maske, y = Object.assign({}, x), haritala = (o) => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k, maskele(v, m)]));
     if (y.v) y.v = maskele(y.v, m);
     if (y.e) y.e = haritala(y.e);
@@ -522,7 +553,10 @@ window.OYUN_VERISI={"diller":["tr","en"],"iliski":{"P36":"başkenti","P38":"para
     if (y.a) y.a = anlamli(cevapsiz(sadeceDil(y.a)));
     if (y.t) y.t = anlamli(cevapsiz(sadeceDil(y.t)));
     // Türkçede ipucu cümleye çevrilir: "Nobel Fizik Ödülü" -> "Nobel Fizik Ödülü'nü kazandı"
-    const c = !y.cumle && cumle(y);
+    let c = !y.cumle && cumle(y);
+    // özgün ad önce, oyuncunun dilindeki ad parantez içinde: "North Island (Kuzey Adası) burada bulunur"
+    if (yer && c && c.includes(yer.l)) c = c.replace(yer.l, yer.o + " (" + yer.l + ")");
+    else if (yer && y.e) y.e[ayar.dil] = maskele(yer.o + " (" + yer.l + ")", m);
     if (c) { delete y.v; y.e = { [ayar.dil]: c }; y.r = []; y.cumle = true; }
     return y;
   };
