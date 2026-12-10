@@ -180,7 +180,7 @@ window.OYUN_VERISI={"diller":["tr","en"],"iliski":{"P36":"başkenti","P38":"para
     const hepsi = baslik.b[ayar.zorluk].map((x, i) => [x, i]);
     // Adı cevabı içeren ipuçlarını at ("Diana (film)" -> "▢▢▢ (film)" bir şey söylemez)
     const adTemiz = ([x]) => (!x.e || !Object.values(x.e).some((t) => maskele(t, baslik._maske) !== t)) &&
-      (!x.v || /[A-Za-z0-9À-ɏ]/.test(maskele(String(x.v), baslik._maske)));
+      (!x.v || maskele(String(x.v), baslik._maske) === String(x.v));
     // Sadece Wikipedia makalesinde geçen ("ile bağlantılı") ipuçlarını at: Üsküp için Roubaix gibi
     let aday = hepsi.filter(adTemiz).filter(([x]) => x.v || (x.r && x.r.length));
     // "0 çocuğu var" gibi boş sayılar; yerlerde "adını buradan alır" (veride sık ters/yanlış);
@@ -220,7 +220,9 @@ window.OYUN_VERISI={"diller":["tr","en"],"iliski":{"P36":"başkenti","P38":"para
     if (deger[0]) secilen.push(deger[0]);
     for (const t of ozel.concat(genis, deger)) { if (secilen.length >= MAX_IPUCU) break; if (!secilen.includes(t)) secilen.push(t); }
     // Sıra: önce cevaba doğrudan işaret edenler (en bilineni ilk), sonra destekleyenler, en son sayı/tarih
-    return secilen.slice(0, MAX_IPUCU).sort((p, q) => tur(p) - tur(q) || p[1] - q[1]).map((x) => x[0]);
+    // Cevabı tek başına ele veren ipuçları (başkent, milli marş, devlet başkanı) ilk sırada gelmesin
+    const ACIK = ["P36", "~P1376", "P85", "P35", "P6"], acik = (t) => (t[0].r.some((r) => ACIK.includes(r)) ? 1 : 0);
+    return secilen.slice(0, MAX_IPUCU).sort((p, q) => tur(p) - tur(q) || acik(p) - acik(q) || p[1] - q[1]).map((x) => x[0]);
   }
   const iliskiAdi = (r) => (r && r.length ? r.map((k) => V.iliski[k] || k).join(" · ") : "ilgili");
   function ipucuHtml(x) {
@@ -509,8 +511,10 @@ window.OYUN_VERISI={"diller":["tr","en"],"iliski":{"P36":"başkenti","P38":"para
     const anlamli = (o) => { if (!o) return o; const r = Object.fromEntries(Object.entries(o).filter(([, v]) => /\s/.test(String(v).trim()))); return Object.keys(r).length ? r : undefined; };
     // açıklama ve tip sadece seçili dilde gösterilir; yoksa hiç gösterilmez
     const sadeceDil = (o) => (o && o[ayar.dil] ? { [ayar.dil]: o[ayar.dil] } : undefined);
-    if (y.a) y.a = anlamli(haritala(sadeceDil(y.a)));
-    if (y.t) y.t = anlamli(haritala(sadeceDil(y.t)));
+    // açıklamada cevap geçiyorsa (▢▢▢'nın başkenti) o satırı hiç gösterme
+    const cevapsiz = (o) => { if (!o) return o; const r = Object.fromEntries(Object.entries(o).filter(([, v]) => maskele(v, m) === v)); return Object.keys(r).length ? r : undefined; };
+    if (y.a) y.a = anlamli(cevapsiz(sadeceDil(y.a)));
+    if (y.t) y.t = anlamli(cevapsiz(sadeceDil(y.t)));
     // Türkçede ipucu cümleye çevrilir: "Nobel Fizik Ödülü" -> "Nobel Fizik Ödülü'nü kazandı"
     const c = !y.cumle && cumle(y);
     if (c) { delete y.v; y.e = { [ayar.dil]: c }; y.r = []; y.cumle = true; }
